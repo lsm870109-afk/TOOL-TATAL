@@ -1,0 +1,628 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>NBA06 폴더 일괄 크롭 도구 (rev7)</title>
+<style>
+*{box-sizing:border-box}body{font-family:Arial,sans-serif;margin:0;background:#f4f5f7;color:#222}
+header{background:#20242b;color:white;padding:16px 20px}header h1{font-size:20px;margin:0 0 6px}header p{margin:0;color:#cbd0d8;font-size:13px}
+main{max-width:1200px;margin:18px auto;padding:0 14px;display:grid;grid-template-columns:320px 1fr;gap:16px}
+.panel{background:white;border:1px solid #ddd;border-radius:10px;padding:14px;margin-bottom:14px}
+h2{font-size:15px;margin:0 0 12px}.muted{font-size:12px;color:#666;line-height:1.5}
+button,.filebtn{border:0;border-radius:7px;background:#27364a;color:white;padding:10px 12px;cursor:pointer;font-size:13px}
+button:disabled{opacity:.45;cursor:not-allowed}.secondary{background:#e8ebef;color:#222}.danger{background:#a33}
+input[type=text],input[type=number]{padding:7px 8px;border:1px solid #ccc;border-radius:6px;font-size:13px}
+input[type=text]{width:100%;margin:5px 0 10px}
+#fileInput{display:none}.actions{display:flex;gap:7px;flex-wrap:wrap;margin:9px 0}
+#files{max-height:200px;overflow:auto;border:1px solid #ddd;border-radius:6px}
+.file{padding:7px 9px;border-bottom:1px solid #eee;font-size:12px;cursor:pointer;overflow-wrap:anywhere}
+.file.active{background:#e9f1ff}.file:last-child{border:0}
+#stage{position:relative;display:inline-block;line-height:0;background:#111}
+#preview{display:block}
+#overlay{position:absolute;left:0;top:0;cursor:crosshair}
+.region{font-size:12px;border:1px solid #ddd;border-radius:6px;padding:8px;margin:6px 0}
+.region-row{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-top:6px}
+.region-row input{width:68px}
+.region-name{font-weight:600;margin-bottom:2px}\n.mode-active{background:#176b45;color:#fff}.poly-tools{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0}.poly-tools button{padding:8px 10px}.poly-point{font-size:11px;color:#176b45}
+.coord-grid{display:grid;grid-template-columns:1fr 1fr 1fr 1fr;gap:6px;margin:8px 0}
+.coord-grid label{font-size:11px;color:#666;display:block;margin-bottom:2px}
+#status{white-space:pre-wrap;font-size:12px;color:#34445b;background:#f0f3f8;padding:9px;border-radius:6px;margin-top:10px}
+.hint{font-size:12px;color:#1a6;background:#e8f8ef;padding:8px;border-radius:6px;margin:8px 0}
+@media(max-width:800px){main{grid-template-columns:1fr}}
+</style></head>
+<body>
+<header>
+  <h1>NBA06 폴더 일괄 크롭 도구 <span style="font-size:13px;opacity:.7">(rev7)</span></h1>
+  <p>대표 이미지에서 크롭 영역을 지정한 뒤, 폴더 안의 모든 이미지에 같은 좌표를 적용해 ZIP으로 저장합니다.</p>
+</header>
+<main>
+<section>
+  <div class="panel">
+    <h2>1. 이미지 폴더 불러오기</h2>
+    <label class="filebtn" for="fileInput">폴더 선택</label>
+    <input id="fileInput" type="file" webkitdirectory directory multiple accept="image/*,.bmp">
+    <div class="muted" style="margin-top:9px">폴더 안의 BMP / PNG / JPG 등을 한꺼번에 선택해. 브라우저가 폴더 파일을 읽으며 원본은 변경하지 않아.</div>
+    <div id="fileCount" class="muted" style="margin:9px 0">선택된 파일 없음</div>
+    <div id="files"></div>
+  </div>
+
+  <div class="panel">
+    <h2>2. 크롭 영역 지정</h2>
+    <div class="actions"><button id="rectMode" class="mode-active">사각형 크롭</button><button id="polyMode" class="secondary">다각형 크롭</button></div><div class="hint" id="clickHint">이미지에서 <b>첫 번째 모서리</b>를 클릭하세요.</div><div class="poly-tools" id="polyTools" style="display:none"><button id="undoPoint" class="secondary" disabled>마지막 점 취소</button><button id="closePolygon" disabled>영역 닫기</button><button id="clearPolygon" class="secondary">점 초기화</button><span class="poly-point" id="pointCount">0점</span></div>
+
+    <label class="muted">영역 이름</label>
+    <input id="regionName" type="text" value="part_01" placeholder="예: eyebrow">
+
+    <div class="actions">
+      <button id="addRegion" disabled>현재 선택 영역 추가</button>
+      <button id="clearSel" class="secondary">선택 초기화</button>
+    </div>
+
+    <hr style="border:none;border-top:1px solid #eee;margin:14px 0">
+
+    <h2 style="font-size:14px">좌표 직접 입력</h2>
+    <div class="coord-grid">
+      <div><label>X</label><input id="manX" type="number" min="0" value="0"></div>
+      <div><label>Y</label><input id="manY" type="number" min="0" value="0"></div>
+      <div><label>Width</label><input id="manW" type="number" min="1" value="100"></div>
+      <div><label>Height</label><input id="manH" type="number" min="1" value="100"></div>
+    </div>
+    <div class="actions">
+      <button id="addManual">좌표로 영역 추가</button>
+    </div>
+
+    <div id="regions"><div class="muted">아직 지정한 영역이 없어.</div></div>
+  </div>
+
+  <div class="panel">
+    <h2>3. 전체 일괄 저장</h2>
+    <div class="muted">모든 크롭 이미지를 <b>한 폴더(평면 구조)</b>에 번호와 함께 저장하고, 한 장에 모아 보는 콘택트 시트도 포함합니다.</div>
+    <div class="actions"><button id="run" disabled>전체 크롭 후 ZIP 다운로드</button></div>
+    <div id="status">폴더와 크롭 영역을 지정해줘.</div>
+  </div>
+</section>
+
+<section class="panel" id="previewPanel">
+  <h2>미리보기 <span id="currentName" class="muted"></span></h2>
+  <div id="stage"><img id="preview" alt=""><canvas id="overlay"></canvas></div>
+  <div class="muted" style="margin-top:10px">사각형은 두 모서리를 클릭하고, 다각형은 머리카락 윤곽을 따라 점을 여러 개 찍은 뒤 「영역 닫기」를 누르세요. 다각형 바깥은 투명 PNG로 저장됩니다.</div>
+</section>
+</main>
+
+<script>
+const input = document.getElementById('fileInput');
+const filesEl = document.getElementById('files');
+const preview = document.getElementById('preview');
+const canvas = document.getElementById('overlay');
+const ctx = canvas.getContext('2d');
+const previewPanel = document.getElementById('previewPanel');
+const $ = id => document.getElementById(id);
+
+let files = [], current = -1;
+let regions = [];
+let naturalW = 0, naturalH = 0, displayScale = 1;
+
+let firstCorner = null;
+let pending = null;
+let cropMode = "rect";
+let polygonPoints = [];
+let polygonPending = null;
+
+function supported(f){
+  return f.type.startsWith('image/') || /\.(bmp|png|jpe?g|gif|webp)$/i.test(f.name);
+}
+
+input.addEventListener('change', () => {
+  files = Array.from(input.files).filter(supported)
+    .sort((a,b) => a.webkitRelativePath.localeCompare(b.webkitRelativePath));
+  regions = [];
+  resetSelection();
+  renderFiles();
+  renderRegions();
+  $('fileCount').textContent = `선택된 이미지 ${files.length}개`;
+  if (files.length) selectFile(0);
+  else {
+    preview.removeAttribute('src');
+    preview.style.width = preview.style.height = '';
+    canvas.width = canvas.height = 0;
+    $('currentName').textContent = '';
+    naturalW = naturalH = 0;
+  }
+  updateButtons();
+});
+
+function renderFiles(){
+  filesEl.innerHTML = '';
+  files.forEach((f, i) => {
+    const d = document.createElement('div');
+    d.className = 'file' + (i === current ? ' active' : '');
+    d.textContent = f.webkitRelativePath || f.name;
+    d.onclick = () => selectFile(i);
+    filesEl.appendChild(d);
+  });
+}
+
+function selectFile(i){
+  current = i;
+  renderFiles();
+  const url = URL.createObjectURL(files[i]);
+  preview.onload = () => {
+    naturalW = preview.naturalWidth;
+    naturalH = preview.naturalHeight;
+    $('currentName').textContent = `— ${files[i].name} (${naturalW}×${naturalH})`;
+    $('manW').value = Math.min(100, naturalW);
+    $('manH').value = Math.min(100, naturalH);
+    fitToContainer();
+    URL.revokeObjectURL(url);
+  };
+  preview.onerror = () => {
+    $('currentName').textContent = `— ${files[i].name} (로드 실패)`;
+    URL.revokeObjectURL(url);
+  };
+  preview.src = url;
+  $('currentName').textContent = `— ${files[i].name} (로딩 중…)`;
+  resetSelection();
+  updateButtons();
+}
+
+function fitToContainer(){
+  if (!naturalW || !naturalH) return;
+  const maxW = Math.max(200, previewPanel.clientWidth - 40);
+  const maxH = Math.min(window.innerHeight * 0.68, 900);
+  const scale = Math.min(maxW / naturalW, maxH / naturalH);
+  const dispW = Math.max(1, Math.round(naturalW * scale));
+  const dispH = Math.max(1, Math.round(naturalH * scale));
+  displayScale = naturalW / dispW;
+
+  preview.style.width  = dispW + 'px';
+  preview.style.height = dispH + 'px';
+  canvas.width  = dispW;
+  canvas.height = dispH;
+  canvas.style.width  = dispW + 'px';
+  canvas.style.height = dispH + 'px';
+  draw();
+}
+
+function resetSelection(){
+  firstCorner = null;
+  pending = null;
+  polygonPoints = [];
+  polygonPending = null;
+  updateClickHint();
+  updateButtons();
+  draw();
+}
+
+function updateClickHint(){
+  const el = $('clickHint');
+  if (!naturalW) el.innerHTML = '이미지를 먼저 불러오세요.';
+  else if (cropMode === 'poly') el.innerHTML = polygonPending ? '다각형 영역이 닫혔어. <b>「현재 선택 영역 추가」</b>를 눌러 저장해.' : '머리카락 윤곽을 따라 <b>점 10개 이상도 자유롭게</b> 찍어. 다 찍으면 「영역 닫기」를 눌러.';
+  else if (!firstCorner) el.innerHTML = '이미지에서 <b>첫 번째 모서리</b>를 클릭하세요.';
+  else if (!pending) el.innerHTML = '이제 <b>반대쪽 모서리</b>를 클릭하세요.';
+  else el.innerHTML = '영역이 선택되었습니다. <b>「현재 선택 영역 추가」</b>를 눌러 저장해.';
+}
+function setCropMode(mode){
+  cropMode=mode;
+  $('rectMode').className=mode==='rect'?'mode-active':'secondary';
+  $('polyMode').className=mode==='poly'?'mode-active':'secondary';
+  $('polyTools').style.display=mode==='poly'?'flex':'none';
+  firstCorner=null;pending=null;polygonPoints=[];polygonPending=null;
+  updatePolygonControls();updateClickHint();updateButtons();draw();
+}
+$('rectMode').onclick=()=>setCropMode('rect');
+$('polyMode').onclick=()=>setCropMode('poly');
+$('undoPoint').onclick=()=>{if(polygonPoints.length)polygonPoints.pop();updatePolygonControls();updateClickHint();updateButtons();draw();};
+$('clearPolygon').onclick=()=>{polygonPoints=[];polygonPending=null;updatePolygonControls();updateClickHint();updateButtons();draw();};
+$('closePolygon').onclick=()=>{
+  if(polygonPoints.length<3){alert('다각형은 최소 3개의 점이 필요해.');return;}
+  polygonPending=polygonPoints.map(p=>({x:p.x,y:p.y}));
+  updatePolygonControls();updateClickHint();updateButtons();draw();
+};
+function updatePolygonControls(){
+  $('pointCount').textContent=polygonPoints.length+'점';
+  $('undoPoint').disabled=polygonPoints.length===0||!!polygonPending;
+  $('closePolygon').disabled=polygonPoints.length<3||!!polygonPending;
+}
+
+function pos(e){
+  const r = canvas.getBoundingClientRect();
+  return {
+    x: Math.max(0, Math.min(canvas.width,  e.clientX - r.left)),
+    y: Math.max(0, Math.min(canvas.height, e.clientY - r.top))
+  };
+}
+
+canvas.addEventListener('pointerdown', e => {
+  if (current < 0 || !naturalW) return;
+  const p=pos(e);
+  if(cropMode==='poly'){
+    if(polygonPending)return;
+    polygonPoints.push({x:p.x,y:p.y});
+    updatePolygonControls();
+  }else if(!firstCorner){firstCorner={x:p.x,y:p.y};pending=null;}
+  else{
+    const x1=firstCorner.x,y1=firstCorner.y,x2=p.x,y2=p.y;
+    pending={x:Math.min(x1,x2),y:Math.min(y1,y2),w:Math.abs(x2-x1),h:Math.abs(y2-y1)};
+    if(pending.w<2||pending.h<2){pending=null;firstCorner={x:p.x,y:p.y};}else firstCorner=null;
+  }
+  updateClickHint();updateButtons();draw();
+});
+
+function draw(){
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  if (!naturalW || !displayScale) return;
+  const sx = 1 / displayScale;
+
+  regions.forEach(r => {
+    ctx.strokeStyle = '#00a3ff';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(r.x * sx, r.y * sx, r.w * sx, r.h * sx);
+    ctx.fillStyle = '#00a3ff';
+    ctx.font = '13px Arial';
+    ctx.fillText(r.name, r.x * sx + 3, r.y * sx + 15);
+  });
+
+  if (firstCorner) {
+    ctx.fillStyle = '#ff3b30';
+    ctx.beginPath();
+    ctx.arc(firstCorner.x, firstCorner.y, 5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#fff';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+  }
+
+  if (pending) {
+    ctx.strokeStyle='#ff3b30';ctx.lineWidth=2;ctx.setLineDash([5,3]);
+    ctx.strokeRect(pending.x,pending.y,pending.w,pending.h);ctx.setLineDash([]);
+  }
+  const pts=polygonPending||polygonPoints;
+  if(pts.length){
+    ctx.beginPath();ctx.moveTo(pts[0].x,pts[0].y);
+    for(let i=1;i<pts.length;i++)ctx.lineTo(pts[i].x,pts[i].y);
+    if(polygonPending)ctx.closePath();
+    ctx.strokeStyle=polygonPending?'#00c875':'#ff9f0a';ctx.lineWidth=2;ctx.stroke();
+    pts.forEach((p,i)=>{ctx.beginPath();ctx.arc(p.x,p.y,4,0,Math.PI*2);ctx.fillStyle=polygonPending?'#00c875':'#ff9f0a';ctx.fill();ctx.fillStyle='#fff';ctx.font='10px Arial';ctx.fillText(String(i+1),p.x+5,p.y-5);});
+  }
+}
+
+function toNatural(disp){
+  let x = Math.round(disp.x * displayScale);
+  let y = Math.round(disp.y * displayScale);
+  let w = Math.round(disp.w * displayScale);
+  let h = Math.round(disp.h * displayScale);
+  x = Math.max(0, Math.min(naturalW - 1, x));
+  y = Math.max(0, Math.min(naturalH - 1, y));
+  w = Math.max(1, Math.min(naturalW - x, w));
+  h = Math.max(1, Math.min(naturalH - y, h));
+  return { x, y, w, h };
+}
+
+$('addRegion').onclick=()=>{
+  if(!naturalW)return;
+  const name=$('regionName').value.trim()||('part_'+String(regions.length+1).padStart(2,'0'));
+  if(cropMode==='poly'){
+    if(!polygonPending||polygonPending.length<3)return;
+    const pts=polygonPending.map(p=>({x:Math.round(p.x*displayScale),y:Math.round(p.y*displayScale)}));
+    const xs=pts.map(p=>p.x),ys=pts.map(p=>p.y);
+    const x=Math.max(0,Math.min(...xs)),y=Math.max(0,Math.min(...ys));
+    const right=Math.min(naturalW,Math.max(...xs)),bottom=Math.min(naturalH,Math.max(...ys));
+    if(right-x<1||bottom-y<1)return;
+    regions.push({name,type:'poly',x,y,w:right-x,h:bottom-y,points:pts.map(p=>({x:p.x-x,y:p.y-y}))});
+  }else{
+    if(!pending)return;
+    regions.push({name,...toNatural(pending),type:'rect'});
+  }
+  resetSelection();
+  $('regionName').value='part_'+String(regions.length+1).padStart(2,'0');
+  renderRegions();updateButtons();
+};
+
+$('clearSel').onclick = () => resetSelection();
+
+$('addManual').onclick = () => {
+  if (!naturalW) {
+    alert('이미지를 먼저 불러오세요.');
+    return;
+  }
+  let x = parseInt($('manX').value, 10) || 0;
+  let y = parseInt($('manY').value, 10) || 0;
+  let w = parseInt($('manW').value, 10) || 1;
+  let h = parseInt($('manH').value, 10) || 1;
+
+  x = Math.max(0, Math.min(naturalW - 1, x));
+  y = Math.max(0, Math.min(naturalH - 1, y));
+  w = Math.max(1, Math.min(naturalW - x, w));
+  h = Math.max(1, Math.min(naturalH - y, h));
+
+  const name = $('regionName').value.trim() || `part_${String(regions.length + 1).padStart(2, '0')}`;
+  regions.push({ name, x, y, w, h });
+  $('regionName').value = `part_${String(regions.length + 1).padStart(2, '0')}`;
+  renderRegions();
+  updateButtons();
+  draw();
+};
+
+function renderRegions(){
+  const el = $('regions');
+  el.innerHTML = '';
+  if (!regions.length) {
+    el.innerHTML = '<div class="muted">아직 지정한 영역이 없어.</div>';
+    return;
+  }
+  regions.forEach((r, i) => {
+    const d = document.createElement('div');
+    d.className = 'region';
+    const title=document.createElement('div');title.className='region-name';
+    title.textContent=r.name+(r.type==='poly'?' · 다각형 '+r.points.length+'점':' · 사각형');
+    d.appendChild(title);
+    const row = document.createElement('div');
+    row.className = 'region-row';
+    if(r.type!=='poly'){
+    ['x','y','w','h'].forEach(key => {
+      const inp = document.createElement('input');
+      inp.type = 'number';
+      inp.min = (key === 'w' || key === 'h') ? 1 : 0;
+      inp.value = r[key];
+      inp.onchange = () => {
+        let v = parseInt(inp.value, 10);
+        if (isNaN(v)) v = r[key];
+        if (key === 'x') v = Math.max(0, Math.min(naturalW - 1, v));
+        if (key === 'y') v = Math.max(0, Math.min(naturalH - 1, v));
+        if (key === 'w') v = Math.max(1, Math.min(naturalW - r.x, v));
+        if (key === 'h') v = Math.max(1, Math.min(naturalH - r.y, v));
+        r[key] = v;
+        inp.value = v;
+        draw();
+      };
+      row.appendChild(inp);
+    });
+    }else{
+      const info=document.createElement('span');info.className='muted';
+      info.textContent='X:'+r.x+' Y:'+r.y+' W:'+r.w+' H:'+r.h;
+      row.appendChild(info);
+    }
+    const del = document.createElement('button');
+    del.className = 'danger';
+    del.textContent = '삭제';
+    del.onclick = () => {
+      regions.splice(i, 1);
+      renderRegions();
+      draw();
+      updateButtons();
+    };
+    row.appendChild(del);
+    d.appendChild(row);
+    el.appendChild(d);
+  });
+}
+
+function updateButtons(){
+  $('run').disabled = !(files.length && regions.length);
+  $('addRegion').disabled = cropMode==='poly' ? (!polygonPending || polygonPending.length<3) : (!pending || pending.w<2 || pending.h<2);
+  updatePolygonControls();
+}
+
+window.addEventListener('resize', () => {
+  if (preview.src && naturalW) fitToContainer();
+});
+
+/* ========== ZIP / 크롭 / 콘택트시트 ========== */
+function crc32(data){
+  let c = -1;
+  for (let i = 0; i < data.length; i++) {
+    c ^= data[i];
+    for (let j = 0; j < 8; j++) c = (c >>> 1) ^ ((c & 1) ? 0xedb88320 : 0);
+  }
+  return (c ^ -1) >>> 0;
+}
+const enc = new TextEncoder();
+function u16(n){ return [n & 255, (n >>> 8) & 255]; }
+function u32(n){ return [n & 255, (n >>> 8) & 255, (n >>> 16) & 255, (n >>> 24) & 255]; }
+
+function zipStore(entries){
+  let chunks = [], central = [], offset = 0;
+  for (const e of entries) {
+    const name = enc.encode(e.name), data = e.data, crc = crc32(data);
+    const local = new Uint8Array([...u32(0x04034b50), ...u16(20), ...u16(0), ...u16(0), ...u16(0), ...u16(0), ...u32(crc), ...u32(data.length), ...u32(data.length), ...u16(name.length), ...u16(0), ...name, ...data]);
+    chunks.push(local);
+    const cd = new Uint8Array([...u32(0x02014b50), ...u16(20), ...u16(20), ...u16(0), ...u16(0), ...u16(0), ...u16(0), ...u32(crc), ...u32(data.length), ...u32(data.length), ...u16(name.length), ...u16(0), ...u16(0), ...u16(0), ...u16(0), ...u32(0), ...u32(offset), ...name]);
+    central.push(cd);
+    offset += local.length;
+  }
+  const csize = central.reduce((a, b) => a + b.length, 0);
+  const end = new Uint8Array([...u32(0x06054b50), ...u16(0), ...u16(0), ...u16(entries.length), ...u16(entries.length), ...u32(csize), ...u32(offset), ...u16(0)]);
+  return new Blob([...chunks, ...central, end], { type: 'application/zip' });
+}
+
+async function imageFromFile(f){
+  return new Promise((res, rej) => {
+    const u = URL.createObjectURL(f), im = new Image();
+    im.onload = () => { URL.revokeObjectURL(u); res(im); };
+    im.onerror = () => { URL.revokeObjectURL(u); rej(Error('이미지 읽기 실패')); };
+    im.src = u;
+  });
+}
+
+async function cropBlob(im,r){
+  const c=document.createElement('canvas');c.width=r.w;c.height=r.h;
+  const g=c.getContext('2d');
+  if(r.type==='poly'&&r.points&&r.points.length>=3){
+    g.clearRect(0,0,c.width,c.height);g.save();g.beginPath();
+    g.moveTo(r.points[0].x,r.points[0].y);
+    for(let i=1;i<r.points.length;i++)g.lineTo(r.points[i].x,r.points[i].y);
+    g.closePath();g.clip();g.drawImage(im,r.x,r.y,r.w,r.h,0,0,r.w,r.h);g.restore();
+  }else g.drawImage(im,r.x,r.y,r.w,r.h,0,0,r.w,r.h);
+  return new Promise(resolve=>c.toBlob(resolve,'image/png'));
+}
+
+/** 콘택트 시트 생성: 모든 크롭을 격자로 배치 + 번호 태그는 이미지 바깥(위)에 표시 */
+async function makeContactSheet(items){
+  // items: [{img, label, num}]
+  if (!items.length) return null;
+
+  const thumbMax = 180;
+  const pad = 10;
+  const tagH = 26;          // 번호 태그 영역 높이 (이미지 바깥)
+  const nameH = 20;         // 파일명 영역 높이 (이미지 바깥)
+  const cols = Math.min(6, Math.max(2, Math.ceil(Math.sqrt(items.length))));
+  const rows = Math.ceil(items.length / cols);
+
+  const sizes = items.map(it => {
+    const iw = it.img.width || it.img.naturalWidth;
+    const ih = it.img.height || it.img.naturalHeight;
+    const s = Math.min(thumbMax / iw, thumbMax / ih, 1);
+    return { w: Math.round(iw * s), h: Math.round(ih * s) };
+  });
+
+  const maxThumbW = Math.max(...sizes.map(s => s.w));
+  const maxThumbH = Math.max(...sizes.map(s => s.h));
+  const cellW = maxThumbW + pad * 2;
+  const cellH = tagH + maxThumbH + nameH + pad * 2;
+
+  const sheetW = cols * cellW;
+  const sheetH = rows * cellH + 44;
+
+  const c = document.createElement('canvas');
+  c.width = sheetW;
+  c.height = sheetH;
+  const g = c.getContext('2d');
+
+  g.fillStyle = '#1a1d23';
+  g.fillRect(0, 0, sheetW, sheetH);
+
+  g.fillStyle = '#fff';
+  g.font = 'bold 16px Arial';
+  g.fillText(`Crop Contact Sheet  ·  ${items.length} items`, 16, 28);
+
+  items.forEach((it, idx) => {
+    const col = idx % cols;
+    const row = Math.floor(idx / cols);
+    const cx = col * cellW;
+    const cy = 44 + row * cellH;
+    const sz = sizes[idx];
+
+    // 셀 배경
+    g.fillStyle = '#2a2e36';
+    g.fillRect(cx + 3, cy + 3, cellW - 6, cellH - 6);
+
+    // 1) 번호 태그 — 이미지 위쪽 바깥
+    const tag = String(it.num).padStart(3, '0');
+    const tagW = 40;
+    const tagX = cx + (cellW - tagW) / 2;
+    const tagY = cy + 6;
+    g.fillStyle = '#ff3b30';
+    g.beginPath();
+    if (g.roundRect) g.roundRect(tagX, tagY, tagW, 20, 4);
+    else g.rect(tagX, tagY, tagW, 20);
+    g.fill();
+    g.fillStyle = '#fff';
+    g.font = 'bold 12px Arial';
+    g.textAlign = 'center';
+    g.fillText(tag, tagX + tagW / 2, tagY + 14);
+    g.textAlign = 'left';
+
+    // 2) 이미지 — 태그 아래, 이름 위 (중앙 정렬)
+    const ox = cx + (cellW - sz.w) / 2;
+    const oy = cy + tagH + pad;
+    g.drawImage(it.img, ox, oy, sz.w, sz.h);
+
+    // 이미지 테두리 (바깥과 구분)
+    g.strokeStyle = '#555';
+    g.lineWidth = 1;
+    g.strokeRect(ox - 0.5, oy - 0.5, sz.w + 1, sz.h + 1);
+
+    // 3) 파일명 — 이미지 아래쪽 바깥
+    g.fillStyle = '#cbd0d8';
+    g.font = '11px Arial';
+    g.textAlign = 'center';
+    const label = it.label.length > 24 ? it.label.slice(0, 22) + '…' : it.label;
+    g.fillText(label, cx + cellW / 2, cy + tagH + pad + maxThumbH + nameH - 4);
+    g.textAlign = 'left';
+  });
+
+  return new Promise(resolve => c.toBlob(resolve, 'image/png'));
+}
+
+$('run').onclick = async () => {
+  if (!files.length || !regions.length) return;
+  const btn = $('run');
+  btn.disabled = true;
+  let entries = [], done = 0, errors = [];
+  const contactItems = []; // for contact sheet
+  let globalNum = 1;
+
+  try {
+    for (const f of files) {
+      $('status').textContent = `처리 중 ${done + 1}/${files.length}: ${f.name}`;
+      try {
+        const im = await imageFromFile(f);
+        const base = (f.name.replace(/\.[^.]+$/, '') || 'image').replace(/[\\/:*?"<>|]/g, '_');
+
+        for (const r of regions) {
+          if (r.x + r.w > im.naturalWidth || r.y + r.h > im.naturalHeight) {
+            errors.push(`${f.name}: ${r.name} 영역이 이미지 크기를 벗어남`);
+            continue;
+          }
+          const blob = await cropBlob(im, r);
+          if (blob) {
+            const arr = new Uint8Array(await blob.arrayBuffer());
+            const numStr = String(globalNum).padStart(3, '0');
+            // 평면 구조: 번호_원본명_영역명.png
+            const fileName = `${numStr}_${base}_${r.name}.png`;
+            entries.push({ name: fileName, data: arr });
+
+            // 콘택트 시트용 이미지 객체 만들기
+            const thumbUrl = URL.createObjectURL(blob);
+            const thumbImg = await new Promise((res, rej) => {
+              const img = new Image();
+              img.onload = () => res(img);
+              img.onerror = rej;
+              img.src = thumbUrl;
+            });
+            contactItems.push({ img: thumbImg, label: fileName, num: globalNum });
+            URL.revokeObjectURL(thumbUrl);
+
+            globalNum++;
+          }
+        }
+      } catch (e) {
+        errors.push(`${f.name}: ${e.message}`);
+      }
+      done++;
+    }
+
+    // 콘택트 시트 추가
+    if (contactItems.length) {
+      $('status').textContent = '콘택트 시트 생성 중…';
+      const sheetBlob = await makeContactSheet(contactItems);
+      if (sheetBlob) {
+        const arr = new Uint8Array(await sheetBlob.arrayBuffer());
+        entries.unshift({ name: '00_contact_sheet.png', data: arr }); // 맨 앞에
+      }
+    }
+
+    if (entries.length) {
+      const blob = zipStore(entries);
+      const a = document.createElement('a');
+      const u = URL.createObjectURL(blob);
+      a.href = u;
+      a.download = 'NBA06_일괄_크롭_결과.zip';
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(u), 30000);
+    }
+
+    $('status').textContent =
+      `완료: 크롭 ${entries.length - (contactItems.length ? 1 : 0)}개 + 콘택트 시트 → ZIP 저장\n` +
+      `모든 파일이 한 폴더(평면)에 번호와 함께 들어 있습니다.` +
+      (errors.length ? '\n일부 제외:\n' + errors.join('\n') : '');
+  } catch (e) {
+    $('status').textContent = '오류: ' + e.message;
+  } finally {
+    btn.disabled = false;
+    updateButtons();
+  }
+};
+</script>
+</body>
+</html>
